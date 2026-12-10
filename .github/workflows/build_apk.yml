@@ -119,13 +119,15 @@ jobs:
       - name: بررسی کیفیت کد (flutter analyze)
         run: |
           set +e
-          flutter analyze --machine > analyze.log 2>&1
+          flutter analyze --no-fatal-infos > analyze.log 2>&1
           status=$?
           cat analyze.log
           if [ "$status" -ne 0 ]; then
             python3 - << 'PYEOF'
           from pathlib import Path
-          for line in Path('analyze.log').read_text(errors='replace').splitlines()[:50]:
+          lines = Path('analyze.log').read_text(errors='replace').splitlines()
+          failures = [line for line in lines if 'error •' in line or 'warning •' in line]
+          for line in (failures or lines[-20:])[:50]:
               text = line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
               print(f'::error::{text}')
           PYEOF

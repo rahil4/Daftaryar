@@ -141,7 +141,25 @@ jobs:
         # Isolate هم‌زمان به همان فایل SQLite دست بزنند و با خطای
         # «database is locked» شکست بخورند - این یک مشکل زیرساخت تست است،
         # نه باگ منطقی در کد Production.
-        run: flutter test --concurrency=1
+        run: |
+          set +e
+          flutter test --concurrency=1 --reporter expanded > test.log 2>&1
+          status=$?
+          cat test.log
+          if [ "$status" -ne 0 ]; then
+            python3 - << 'PYEOF'
+          from pathlib import Path
+          lines = Path('test.log').read_text(errors='replace').splitlines()
+          indices = [i for i, line in enumerate(lines) if '[E]' in line]
+          selected = []
+          for i in indices[:5]:
+              selected.extend(lines[i:i + 12])
+          for line in (selected or lines[-20:])[:50]:
+              text = line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print(f'::error::{text}')
+          PYEOF
+          fi
+          exit "$status"
 
       - name: ساخت APK ریلیز
         run: flutter build apk --release --split-per-abi

@@ -162,7 +162,22 @@ jobs:
           exit "$status"
 
       - name: ساخت APK ریلیز
-        run: flutter build apk --release --split-per-abi
+        run: |
+          set +e
+          flutter build apk --release --split-per-abi > build.log 2>&1
+          status=$?
+          cat build.log
+          if [ "$status" -ne 0 ]; then
+            python3 - << 'PYEOF'
+          from pathlib import Path
+          lines = Path('build.log').read_text(errors='replace').splitlines()
+          interesting = [line for line in lines if any(word in line.lower() for word in ('error', 'failed', 'failure', 'exception', 'because', 'requires', 'what went wrong'))]
+          for line in (interesting[-30:] + lines[-20:])[:50]:
+              text = line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print(f'::error::{text}')
+          PYEOF
+          fi
+          exit "$status"
 
       - name: بارگذاری APK به عنوان artifact
         uses: actions/upload-artifact@v4

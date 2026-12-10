@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../navigation.dart';
+import 'security_service.dart';
 import '../screens/sms_drafts/sms_drafts_screen.dart';
 
 const _draftPayload = 'sms_drafts';
@@ -31,7 +32,10 @@ class NotificationService {
     await androidImpl?.requestNotificationsPermission();
   }
 
-  static void _onNotificationTap(NotificationResponse response) {
+  static Future<void> _onNotificationTap(NotificationResponse response) async {
+    // تا زمان طراحی ناوبری محافظت‌شده، اعلان نباید روی صفحه قفل باز شود.
+    // در صورت فعال بودن قفل، کاربر پیش‌نویس‌ها را از داخل برنامه باز می‌کند.
+    if (await SecurityService().isLockEnabled()) return;
     if (response.payload == _draftPayload) {
       rootNavigatorKey.currentState?.push(
         MaterialPageRoute(builder: (_) => const SmsDraftsScreen()),

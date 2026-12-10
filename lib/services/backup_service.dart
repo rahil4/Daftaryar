@@ -288,8 +288,17 @@ class BackupService {
       accountIdMap[account.id ?? -1] = newId;
     }
 
-    for (final e in (data['journalEntries'] as List? ?? [])) {
+    // خروجی دفتر به ترتیب معکوس نمایش داده می‌شود. برای بازسازی مانده‌ها،
+    // اسناد باید به ترتیب ثبت اولیه وارد شوند؛ در غیر این صورت دریافت ممکن
+    // است پیش از ایجاد طلب اعتبارسنجی شود و بازیابی یک پشتیبان سالم شکست بخورد.
+    // شناسه ثبت را ملاک می‌گیریم، نه تاریخ سند که می‌تواند به گذشته تغییر کند.
+    final entries = List<dynamic>.from(data['journalEntries'] as List);
+    if (entries.every((e) => e is Map && e['id'] is int)) {
+      entries.sort((a, b) => (a['id'] as int).compareTo(b['id'] as int));
+    }
+    for (final e in entries) {
       final map = Map<String, dynamic>.from(e);
+
       final linesRaw = (map['lines'] as List? ?? []);
       final lines = linesRaw.map((l) {
         final lm = Map<String, dynamic>.from(l);

@@ -164,7 +164,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('بازیابی اطلاعات'),
         content: Text(replace
-            ? 'با ادامه، تمام داده‌های فعلی حذف و با محتوای فایل پشتیبان جایگزین می‌شود. ادامه می‌دهید؟'
+            ? 'داده‌های فعلی با فایل پشتیبان جایگزین می‌شود. اگر پشتیبان قدیمی بخش پیامک نداشته باشد، پیش‌نویس‌های پیامک فعلی حفظ می‌شوند. ادامه می‌دهید؟'
             : 'اطلاعات فایل پشتیبان به داده‌های فعلی افزوده می‌شود. ادامه می‌دهید؟'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
@@ -176,8 +176,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     setState(() => _busy = true);
     try {
-      await _backup.importFromPickedFile(replaceExisting: replace);
-      _snack('بازیابی با موفقیت انجام شد.');
+      final imported = await _backup.importFromPickedFile(replaceExisting: replace);
+      if (mounted && imported) _snack('بازیابی با موفقیت انجام شد.');
     } catch (e) {
       _snack('خطا در بازیابی: $e');
     } finally {

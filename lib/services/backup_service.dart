@@ -12,6 +12,7 @@ import '../models/project.dart';
 import '../models/project_price_event.dart';
 import '../models/account.dart';
 import '../models/journal_entry.dart';
+import '../models/sms_draft.dart';
 
 /// نسخه فعلی فرمت فایل پشتیبان. فقط همین نسخه برای Restore پشتیبانی
 /// می‌شود؛ طبق سیاست این مرحله («سیستم Migration کامل بین نسخه‌ها ساخته
@@ -55,6 +56,8 @@ class BackupService {
     final accounts = await _db.getAccounts();
     final entries = await _db.getJournalEntries();
     final allSettings = await _db.getAllSettings();
+    final database = await _db.database;
+    final smsDrafts = await database.query('sms_drafts', orderBy: 'id ASC');
     // امنیت (اولویت ۳ این مرحله): تنظیمات حساس/امنیتی (pin_hash و هر
     // Setting دیگری که ماهیت قفل دستگاه را کنترل می‌کند) هرگز نباید در
     // فایل پشتیبان عادی صادر شوند. این فیلتر از همان لیست مرکزی
@@ -83,6 +86,8 @@ class BackupService {
               })
           .toList(),
       'settings': settings,
+      // بخش اختیاری برای سازگاری با پشتیبان‌های نسخه ۵ قدیمی.
+      'smsDrafts': smsDrafts,
     };
   }
 
@@ -105,6 +110,9 @@ class BackupService {
       if (data[key] is! List) {
         throw BackupValidationException('ساختار فایل پشتیبان نامعتبر است: بخش «$key» یافت نشد یا نوع آن اشتباه است.');
       }
+    }
+    if (data.containsKey('smsDrafts') && data['smsDrafts'] is! List) {
+      throw BackupValidationException('ساختار پیش‌نویس‌های پیامک نامعتبر است.');
     }
     // projectPriceEvents و settings در نسخه‌های خیلی قدیمی ممکن است غایب
     // باشند؛ اگر حاضرند باید نوع درستی داشته باشند.
@@ -154,15 +162,16 @@ class BackupService {
   /// (پاک‌سازی + Import) داخل یک Transaction واقعی SQLite انجام می‌شود:
   /// یا کل Backup با موفقیت جایگزین می‌شود، یا در صورت هر خطا، دیتابیس
   /// دقیقاً به‌همان وضعیت پیش از Restore بازمی‌گردد (Rollback خودکار).
-  Future<void> importFromPickedFile({bool replaceExisting = false}) async {
+  Future<bool> importFromPickedFile({bool replaceExisting = false}) async {
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['json'],
     );
-    if (result == null || result.files.single.path == null) return;
+    if (result == null || result.files.single.path == null) return false;
 
     final file = File(result.files.single.path!);
     await importBackupFile(file, replaceExisting: replaceExisting);
+    return true;
   }
 
   /// هسته قابل‌تست Restore - مستقیم یک File می‌گیرد (نه از طریق FilePicker
@@ -183,25 +192,19 @@ class BackupService {
     // replaceExisting چه در حالت Append.
     _validateBackupStructure(data);
 
-    if (replaceExisting) {
-      // کل عملیات (پاک‌سازی + Import همه بخش‌ها) داخل یک Transaction واقعی.
-      final db = await _db.database;
-      await db.transaction((txn) async {
-        await _db.wipeAll(txn);
-        await _importInto(data, txn);
-      });
-    } else {
-      // حالت Append: طبق دستور صریح، semantics فعلی (Import تدریجی بدون
-      // پاک‌سازی) بدون دلیل تغییر نکرد؛ اما همان اعتبارسنجی پیشین بالا
-      // (ساختار + توازن) اکنون قبل از این حالت هم اجرا می‌شود.
-      await _importInto(data, null);
-    }
+    // هر دو حالت باید تماماً موفق شوند یا هیچ تغییری ندهند.
+    final db = await _db.database;
+    await db.transaction((txn) async {
+      if (replaceExisting) {
+        // فایل‌های قدیمی بخش پیامک ندارند؛ پیش‌نویس‌های فعلی را پاک نکن.
+        await _db.wipeAll(txn, !data.containsKey('smsDrafts'));
+      }
+      await _importInto(data, txn);
+    });
   }
 
-  /// هسته مشترک Import - با executor داده‌شده (یک Transaction برای حالت
-  /// Atomic، یا null برای حالت Append قبلی که هرکدام تراکنش خودشان را باز
-  /// می‌کنند).
-  Future<void> _importInto(Map<String, dynamic> data, DatabaseExecutor? executor) async {
+  /// هسته مشترک Import؛ همه نوشتن‌ها از تراکنش والد استفاده می‌کنند.
+  Future<void> _importInto(Map<String, dynamic> data, DatabaseExecutor executor) async {
     final Map<int, int> counterpartyIdMap = {};
     for (final c in (data['counterparties'] as List? ?? [])) {
       final map = Map<String, dynamic>.from(c);
@@ -328,6 +331,13 @@ class BackupService {
         throw BackupValidationException('سند حسابداری «${entry.description ?? entry.date}» نامتوازن است.');
       }
       await _db.insertJournalEntry(entry, executor);
+    }
+
+    // رکوردها شناسه محلی جدید می‌گیرند؛ وضعیت و متن آنها حفظ می‌شود.
+    for (final item in (data['smsDrafts'] as List? ?? [])) {
+      final draft = SmsDraftModel.fromMap(Map<String, dynamic>.from(item as Map));
+      final values = draft.toMap()..remove('id');
+      await executor.insert('sms_drafts', values);
     }
 
     // تنظیمات برنامه (سال مالی، پیامک بانکی و...) - تنظیمات امنیتی/حساس

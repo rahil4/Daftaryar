@@ -1686,7 +1686,10 @@ class DatabaseHelper {
   /// به هر دلیلی (فایل پشتیبان قدیمی یا دستکاری‌شده) در ورودی Restore
   /// حضور داشته باشند، به‌صورت دفاعی این‌جا هم نادیده گرفته می‌شوند تا
   /// Restore هرگز نتواند قفل امنیتی فعلی دستگاه مقصد را تغییر دهد.
-  static const List<String> kSecuritySettingKeys = ['pin_hash', 'lock_enabled', 'biometric_enabled'];
+  static const List<String> kSecuritySettingKeys = [
+    'pin_hash', 'lock_enabled', 'biometric_enabled',
+    'pin_failed_attempts', 'pin_locked_until',
+  ];
 
   Future<void> setAllSettings(Map<String, String> settings, [DatabaseExecutor? executor]) async {
     for (final entry in settings.entries) {
@@ -3099,7 +3102,7 @@ class DatabaseHelper {
     return (r.first['cnt'] as num).toInt();
   }
 
-  Future<void> wipeAll([DatabaseExecutor? executor]) async {
+  Future<void> wipeAll([DatabaseExecutor? executor, bool preserveSmsDrafts = false]) async {
     final db = executor ?? await database;
     await db.delete('journal_lines');
     await db.delete('journal_entries');
@@ -3107,7 +3110,7 @@ class DatabaseHelper {
     await db.delete('counterparty_role_assignments');
     await db.delete('counterparties');
     await db.delete('accounts');
-    await db.delete('sms_drafts');
+    if (!preserveSmsDrafts) await db.delete('sms_drafts');
     await _seedDefaultAccounts(db);
   }
 }

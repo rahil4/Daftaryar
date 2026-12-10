@@ -18,16 +18,24 @@ class _LockScreenState extends State<LockScreen> {
   String _entered = '';
   String? _error;
   bool _checkingBiometric = false;
+  bool _checkingPin = false;
+  bool _biometricEnabled = false;
 
   @override
   void initState() {
     super.initState();
-    _tryBiometricAtStart();
+    _loadBiometric();
   }
 
-  Future<void> _tryBiometricAtStart() async {
+  Future<void> _loadBiometric() async {
     final enabled = await _security.isBiometricEnabled();
-    if (!enabled) return;
+    if (!mounted) return;
+    setState(() => _biometricEnabled = enabled);
+    if (enabled) await _authenticateBiometric();
+  }
+
+  Future<void> _authenticateBiometric() async {
+    if (!_biometricEnabled || _checkingBiometric || _checkingPin) return;
     setState(() => _checkingBiometric = true);
     final ok = await _security.authenticateWithBiometrics();
     if (!mounted) return;
@@ -36,13 +44,16 @@ class _LockScreenState extends State<LockScreen> {
   }
 
   Future<void> _onDigit(String d) async {
-    if (_entered.length >= 6) return;
+    if (_checkingPin || _checkingBiometric || _entered.length >= 4 || d.isEmpty) return;
     setState(() {
       _entered += d;
       _error = null;
     });
-    if (_entered.length == 4) {
+    if (_entered.length != 4) return;
+    setState(() => _checkingPin = true);
+    try {
       final ok = await _security.verifyPin(_entered);
+      if (!mounted) return;
       if (ok) {
         widget.onUnlocked();
       } else {
@@ -51,11 +62,26 @@ class _LockScreenState extends State<LockScreen> {
           _entered = '';
         });
       }
+    } on PinLockedException catch (e) {
+      if (!mounted) return;
+      final seconds = e.until.difference(DateTime.now().toUtc()).inSeconds + 1;
+      setState(() {
+        _error = 'تلاش بیش از حد؛ ${pn(seconds > 0 ? seconds : 1)} ثانیه صبر کنید';
+        _entered = '';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'خطا در بررسی پین؛ دوباره تلاش کنید';
+        _entered = '';
+      });
+    } finally {
+      if (mounted) setState(() => _checkingPin = false);
     }
   }
 
   void _onBackspace() {
-    if (_entered.isEmpty) return;
+    if (_checkingPin || _checkingBiometric || _entered.isEmpty) return;
     setState(() => _entered = _entered.substring(0, _entered.length - 1));
   }
 
@@ -104,11 +130,8 @@ class _LockScreenState extends State<LockScreen> {
               _NumPad(
                 onDigit: _onDigit,
                 onBackspace: _onBackspace,
-                onBiometric: () async {
-                  final ok = await _security.authenticateWithBiometrics();
-                  if (ok) widget.onUnlocked();
-                },
-                showBiometric: true,
+                onBiometric: _authenticateBiometric,
+                showBiometric: _biometricEnabled,
               ),
               const SizedBox(height: 24),
             ],
@@ -156,7 +179,7 @@ class _NumPad extends StatelessWidget {
         Row(children: [key('4'), key('5'), key('6')]),
         Row(children: [key('7'), key('8'), key('9')]),
         Row(children: [
-          key('', onTap: showBiometric ? onBiometric : null,
+          key('', onTap: showBiometric ? onBiometric : () {},
               child: showBiometric
                   ? const Icon(Icons.fingerprint, color: AppColors.brass, size: 26)
                   : const SizedBox.shrink()),

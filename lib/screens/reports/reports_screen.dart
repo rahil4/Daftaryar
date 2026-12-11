@@ -10,10 +10,12 @@ import '../../services/financial_reporting_service.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
 import '../../utils/reloadable.dart';
+import '../../utils/report_cash_accounts.dart';
 import '../journal/journal_entry_detail_screen.dart';
 import '../../widgets/page_header.dart';
 import '../../widgets/jalali_date_field.dart';
 import 'widgets/operational_performance_tab.dart';
+import 'widgets/report_presentation.dart';
 
 enum _RangeMode { month, fiscalYear, custom }
 
@@ -119,32 +121,27 @@ class _RangeSelector extends StatelessWidget {
   Widget build(BuildContext context) {
     Widget chip(String label, _RangeMode value) {
       final selected = mode == value;
-      return Padding(
-        padding: const EdgeInsets.only(left: 8),
-        child: ChoiceChip(
-          label: Text(label),
-          selected: selected,
-          selectedColor: AppColors.brass.withValues(alpha: 0.18),
-          labelStyle: TextStyle(
-            color: selected ? AppColors.brass : AppColors.textSecondary,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.normal,
-            fontSize: 12.5,
-          ),
-          onSelected: (_) => onChanged(value),
+      return ChoiceChip(
+        label: Text(label),
+        selected: selected,
+        selectedColor: AppColors.brass.withValues(alpha: 0.18),
+        labelStyle: TextStyle(
+          color: selected ? AppColors.brass : AppColors.textSecondary,
+          fontWeight: selected ? FontWeight.w700 : FontWeight.normal,
+          fontSize: 12.5,
         ),
+        onSelected: (_) => onChanged(value),
       );
     }
 
-    return SizedBox(
-      height: 38,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        children: [
-          chip('ماه جاری', _RangeMode.month),
-          chip('سال مالی جاری', _RangeMode.fiscalYear),
-          chip('دلخواه', _RangeMode.custom),
-        ],
-      ),
+    return Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      children: [
+        chip('ماه جاری', _RangeMode.month),
+        chip('سال مالی جاری', _RangeMode.fiscalYear),
+        chip('دلخواه', _RangeMode.custom),
+      ],
     );
   }
 }
@@ -256,40 +253,45 @@ class _CashActivityTabState extends State<_CashActivityTab> with Reloadable<_Cas
                 _RangeSelector(mode: _mode, onChanged: _applyMode),
                 if (_mode == _RangeMode.custom) ...[
                   const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: JalaliDateField(
-                          label: 'از تاریخ',
-                          value: _fromDate,
-                          onChanged: (v) {
-                            _fromDate = v;
-                            _load();
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: JalaliDateField(
-                          label: 'تا تاریخ',
-                          value: _toDate,
-                          onChanged: (v) {
-                            _toDate = v;
-                            _load();
-                          },
-                        ),
-                      ),
-                    ],
+                  JalaliDateField(
+                    label: 'از تاریخ',
+                    value: _fromDate,
+                    onChanged: (v) {
+                      _fromDate = v;
+                      _load();
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  JalaliDateField(
+                    label: 'تا تاریخ',
+                    value: _toDate,
+                    onChanged: (v) {
+                      _toDate = v;
+                      _load();
+                    },
                   ),
                 ],
                 const SizedBox(height: 18),
-                Text(
-                  'از ${formatJalaliLong(_fromDate)} تا ${formatJalaliLong(_toDate)}',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceAlt,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.gridLine),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.date_range_outlined, size: 19, color: AppColors.brass),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(
+                        'از ${formatJalaliLong(_fromDate)} تا ${formatJalaliLong(_toDate)}',
+                        style: const TextStyle(fontSize: 12, color: AppColors.textPrimary),
+                      )),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 16),
-                _CashSummaryTile(
+                CashReportSummaryTile(
                   label: 'دریافتی',
                   amount: _received,
                   color: AppColors.positive,
@@ -297,7 +299,7 @@ class _CashActivityTabState extends State<_CashActivityTab> with Reloadable<_Cas
                   onTap: _openReceipts,
                 ),
                 const SizedBox(height: 10),
-                _CashSummaryTile(
+                CashReportSummaryTile(
                   label: 'هزینه',
                   amount: _expense,
                   color: AppColors.negative,
@@ -306,7 +308,7 @@ class _CashActivityTabState extends State<_CashActivityTab> with Reloadable<_Cas
                 ),
                 if (_ownerDraw != 0) ...[
                   const SizedBox(height: 10),
-                  _CashSummaryTile(
+                  CashReportSummaryTile(
                     label: 'برداشت مالک/شرکا',
                     amount: _ownerDraw,
                     color: AppColors.negative,
@@ -315,107 +317,20 @@ class _CashActivityTabState extends State<_CashActivityTab> with Reloadable<_Cas
                   ),
                 ],
                 const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
-                  decoration: BoxDecoration(
-                    border: Border.all(color: AppColors.brass, width: 1.4),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('مانده این بازه',
-                          style: TextStyle(
-                              fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
-                      Text(
-                        formatMoney(net.abs()),
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          color: net >= 0 ? AppColors.positive : AppColors.negative,
-                        ),
-                      ),
-                    ],
-                  ),
+                ReportBalanceCard(
+                  title: 'اختلاف این بازه',
+                  amount: net,
+                  emphasized: true,
+                  explanation: 'دریافتی − هزینه − برداشت مالک/شرکا، فقط برای همین بازه',
                 ),
-                const SizedBox(height: 4),
-                const Text(
-                  'دریافتی − هزینه − برداشت مالک/شرکا، فقط برای همین بازه',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
-                ),
-                const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceAlt,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('موجودی کل صندوق/بانک',
-                          style: TextStyle(
-                              fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
-                      Text(formatMoney(_totalCash),
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'موجودی واقعی نقد/بانک تا پایان همین بازه (نه فقط همین بازه؛ شامل مانده‌های قبل هم است).',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                const SizedBox(height: 12),
+                ReportBalanceCard(
+                  title: 'موجودی کل صندوق/بانک',
+                  amount: _totalCash,
+                  explanation: 'تا پایان ${formatJalaliLong(_toDate)}؛ شامل مانده‌های پیشین.',
                 ),
               ],
             ),
-    );
-  }
-}
-
-class _CashSummaryTile extends StatelessWidget {
-  final String label;
-  final double amount;
-  final Color color;
-  final IconData icon;
-  final VoidCallback onTap;
-  const _CashSummaryTile({
-    required this.label,
-    required this.amount,
-    required this.color,
-    required this.icon,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
-          child: Row(
-            children: [
-              CircleAvatar(
-                backgroundColor: color.withValues(alpha: 0.14),
-                child: Icon(icon, color: color, size: 20),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(label,
-                    style: const TextStyle(
-                        fontSize: 14.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
-              ),
-              Text(formatMoney(amount),
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: color)),
-              const SizedBox(width: 4),
-              const Icon(Icons.chevron_left, color: AppColors.textSecondary, size: 20),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }
@@ -850,7 +765,9 @@ class _TransactionListScreenState extends State<_TransactionListScreen> {
   List<JournalEntryModel> _entries = [];
   Map<int, String> _projectTitles = {};
   Map<int, String> _counterpartyNames = {};
+  ReportCashAccounts _cashAccounts = ReportCashAccounts(const []);
   bool _loading = true;
+  bool _loadFailed = false;
 
   @override
   void initState() {
@@ -859,16 +776,30 @@ class _TransactionListScreenState extends State<_TransactionListScreen> {
   }
 
   Future<void> _load() async {
-    final entries = await widget.loadEntries();
-    final projects = await _db.getProjects();
-    final counterparties = await _db.getCounterparties(includeInactive: true);
-    if (!mounted) return;
     setState(() {
-      _entries = entries;
-      _projectTitles = {for (final p in projects) if (p.id != null) p.id!: p.title};
-      _counterpartyNames = {for (final c in counterparties) if (c.id != null) c.id!: c.name};
-      _loading = false;
+      _loading = true;
+      _loadFailed = false;
     });
+    try {
+      final entries = await widget.loadEntries();
+      final projects = await _db.getProjects();
+      final counterparties = await _db.getCounterparties(includeInactive: true);
+      final assets = await _db.getAccounts(type: kAccountAsset);
+      if (!mounted) return;
+      setState(() {
+        _entries = entries;
+        _projectTitles = {for (final p in projects) if (p.id != null) p.id!: p.title};
+        _counterpartyNames = {for (final c in counterparties) if (c.id != null) c.id!: c.name};
+        _cashAccounts = ReportCashAccounts(assets);
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadFailed = true;
+      });
+    }
   }
 
   int? _firstNonNull(List<JournalLineModel> lines, int? Function(JournalLineModel) selector) {
@@ -887,11 +818,16 @@ class _TransactionListScreenState extends State<_TransactionListScreen> {
       body: BlueprintGridBackground(
         child: _loading
             ? const Center(child: CircularProgressIndicator())
-            : _entries.isEmpty
-                ? const Center(
-                    child: Text('سندی در این بازه یافت نشد.',
-                        style: TextStyle(color: AppColors.textSecondary)))
-                : ListView(
+            : _loadFailed
+                ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    const Text('دریافت اسناد ناموفق بود.'),
+                    TextButton(onPressed: _load, child: const Text('تلاش دوباره')),
+                  ]))
+                : _entries.isEmpty
+                    ? const Center(
+                        child: Text('سندی در این بازه یافت نشد.',
+                            style: TextStyle(color: AppColors.textSecondary)))
+                    : ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
                       Container(
@@ -900,11 +836,13 @@ class _TransactionListScreenState extends State<_TransactionListScreen> {
                           color: AppColors.surfaceAlt,
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        child: Wrap(
+                          spacing: 12,
+                          runSpacing: 6,
+                          alignment: WrapAlignment.spaceBetween,
                           children: [
                             const Text('جمع این فهرست', style: TextStyle(fontWeight: FontWeight.w700)),
-                            Text(formatMoney(total.toDouble()),
+                            Text(formatMoney(total.toDouble()), textDirection: TextDirection.ltr,
                                 style: const TextStyle(fontWeight: FontWeight.w800)),
                           ],
                         ),
@@ -913,23 +851,17 @@ class _TransactionListScreenState extends State<_TransactionListScreen> {
                       ..._entries.map((e) {
                         final counterpartyId = _firstNonNull(e.lines, (l) => l.counterpartyId);
                         final projectId = _firstNonNull(e.lines, (l) => l.projectId);
-                        final subtitleParts = <String>[
-                          formatJalaliLong(e.date),
-                          if (counterpartyId != null && _counterpartyNames[counterpartyId] != null)
-                            _counterpartyNames[counterpartyId]!,
-                          if (projectId != null && _projectTitles[projectId] != null)
-                            _projectTitles[projectId]!,
-                        ];
-                        return Card(
-                          child: ListTile(
-                            title: Text(e.description ?? '—'),
-                            subtitle: Text(subtitleParts.join(' · ')),
-                            trailing: Text(formatMoney(widget.amountOf(e).toDouble()),
-                                style: const TextStyle(fontWeight: FontWeight.w700)),
-                            onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(builder: (_) => JournalEntryDetailScreen(entryId: e.id!)),
-                            ),
+                        return ReportTransactionCard(
+                          description: e.description ?? '—',
+                          date: e.date,
+                          entryId: e.id,
+                          amount: widget.amountOf(e),
+                          counterparty: _counterpartyNames[counterpartyId],
+                          project: _projectTitles[projectId],
+                          cashAccounts: _cashAccounts.namesIn(e),
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => JournalEntryDetailScreen(entryId: e.id!)),
                           ),
                         );
                       }),
@@ -1047,13 +979,25 @@ class _CustomerProfitTabState extends State<_CustomerProfitTab> with Reloadable<
                       textAlign: TextAlign.center,
                       style: TextStyle(
                           fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
-                  const SizedBox(height: 2),
-                  const Text(
-                    'دریافتی: کل پول واقعی دریافت‌شده از مشتری تا امروز.'
-                    ' سود: مبلغ نهایی پروژه‌های تکمیل‌شده منهای هزینه مستقیم همان پروژه‌ها - فقط برای پروژه‌های نهایی‌شده محاسبه می‌شود'
-                    ' (پروژه‌های در جریان، حتی با دریافتی، در سود صفر/— نشان داده می‌شوند). کل عمر است، نه یک بازه.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                  const SizedBox(height: 6),
+                  const Text('کل عمر مشتری؛ سود فقط برای پروژه‌های نهایی‌شده محاسبه می‌شود.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                  Card(
+                    child: ExpansionTile(
+                      leading: const Icon(Icons.info_outline, color: AppColors.brass, size: 20),
+                      title: const Text('راهنمای گزارش', style: TextStyle(fontSize: 13)),
+                      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                      children: const [
+                        Text(
+                          'دریافتی: کل پول واقعی دریافت‌شده از مشتری تا امروز. '
+                          'سود: مبلغ نهایی پروژه‌های تکمیل‌شده منهای هزینه مستقیم همان پروژه‌ها؛ '
+                          'فقط برای پروژه‌های نهایی‌شده محاسبه می‌شود. پروژه‌های در جریان، '
+                          'حتی با دریافتی، در سود صفر/— نشان داده می‌شوند. کل عمر است، نه یک بازه.',
+                          style: TextStyle(fontSize: 12, height: 1.5, color: AppColors.textSecondary),
+                        ),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 12),
                   Row(

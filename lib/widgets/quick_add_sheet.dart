@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../screens/counterparties/counterparty_form_screen.dart';
 import '../screens/journal/journal_form_screen.dart';
+import '../screens/journal/owner_withdrawal_screen.dart';
 import '../screens/journal/quick_expense_screen.dart';
 import '../screens/journal/quick_receipt_screen.dart';
 import '../screens/projects/project_form_screen.dart';
@@ -103,6 +104,13 @@ Future<void> showQuickAddSheet(
             ),
             const SizedBox(height: 8),
             if (!hasPreset) ...[
+              _SheetRow(
+                icon: Icons.account_balance_wallet_outlined,
+                title: 'برداشت مالک / شریک',
+                subtitle: 'برداشت از صندوق یا بانک، بدون ثبت هزینه',
+                onTap: () => open(ctx, const OwnerWithdrawalScreen()),
+              ),
+              const Divider(height: 1),
               _SheetRow(
                 icon: Icons.work_outline,
                 title: 'پروژه جدید',

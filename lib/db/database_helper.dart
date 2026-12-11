@@ -1560,8 +1560,8 @@ class DatabaseHelper {
   /// زنجیره والدین است، نه فهرست سیاه یک حساب خاص؛ این‌طوری دارایی‌های
   /// دیگری که بعداً اضافه شوند (سرقفلی، تجهیزات، سپرده، پیش‌پرداخت و...)
   /// به‌طور پیش‌فرض نقدی/بانکی محسوب نمی‌شوند مگر واقعاً زیرمجموعه صندوق/بانک باشند.
-  Future<List<AccountModel>> getCashAccounts() async {
-    final allAssets = await getAccounts(type: kAccountAsset); // برای پیمایش زنجیره والد لازم است
+  Future<List<AccountModel>> getCashAccounts({DatabaseExecutor? executor}) async {
+    final allAssets = await getAccounts(type: kAccountAsset, executor: executor); // برای پیمایش زنجیره والد لازم است
     final postable = allAssets.where((a) => !allAssets.any((x) => x.parentId == a.id)).toList();
     return postable.where((a) => _isCashOrBankAccount(a, allAssets)).toList();
   }

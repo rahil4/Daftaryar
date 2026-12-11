@@ -70,4 +70,18 @@ void main() {
     final after = await db.getCounterparties(includeInactive: true);
     expect(after.map((e) => e.id).toList(), before.map((e) => e.id).toList());
   });
+  test('جایگزینی در صورت وجود پیوست اسناد بدون حذف داده متوقف می‌شود', () async {
+    final raw = await db.database;
+    final backupData = await backup.collectBackupData();
+    final entryId = await raw.insert('journal_entries', {
+      'date': '1404/01/01', 'createdAt': '1404/01/01', 'source': 'manual',
+    });
+    await raw.insert('attachments', {
+      'entryId': entryId, 'filePath': '/tmp/receipt.jpg', 'createdAt': '1404/01/01',
+    });
+    await expectLater(restore(backupData), throwsA(isA<BackupValidationException>()));
+    expect(await raw.query('attachments'), hasLength(1));
+    expect(await raw.query('journal_entries', where: 'id = ?', whereArgs: [entryId]), hasLength(1));
+  });
+
 }

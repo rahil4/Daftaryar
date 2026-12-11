@@ -24,6 +24,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: '3.47.9'
 
       - name: ساخت پوسته اندروید (بدون تغییر pubspec.yaml و lib/ موجود)
         run: flutter create --platforms=android --org com.parshan --project-name daftaryar .
@@ -39,6 +40,69 @@ jobs:
               coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
           }
           EOF
+
+      # امضای موقت فقط برای PR است؛ این APK به‌روزرسانی نسخه نصب‌شده نیست.
+      - name: ایجاد کلید موقت برای ساخت آزمایشی
+        if: github.event_name == 'pull_request'
+        run: |
+          keytool -genkeypair -noprompt -keystore "$RUNNER_TEMP/daftaryar-signing.jks" \
+            -storepass preview-only -keypass preview-only -alias preview \
+            -keyalg RSA -keysize 2048 -validity 30 -dname 'CN=Daftaryar Preview'
+          {
+            echo "DAFTARYAR_KEYSTORE_PATH=$RUNNER_TEMP/daftaryar-signing.jks"
+            echo 'DAFTARYAR_KEYSTORE_PASSWORD=preview-only'
+            echo 'DAFTARYAR_KEY_ALIAS=preview'
+            echo 'DAFTARYAR_KEY_PASSWORD=preview-only'
+          } >> "$GITHUB_ENV"
+
+      # در main یا اجرای دستی هرگز به کلید تصادفی/دیباگ برنمی‌گردیم.
+      - name: دریافت کلید امضای انتشار از GitHub Secrets
+        if: github.event_name != 'pull_request'
+        env:
+          RELEASE_KEYSTORE: ${{ secrets.DAFTARYAR_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.DAFTARYAR_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.DAFTARYAR_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.DAFTARYAR_KEY_PASSWORD }}
+        run: |
+          if [ -z "$RELEASE_KEYSTORE" ] || [ -z "$RELEASE_STORE_PASSWORD" ] || [ -z "$RELEASE_KEY_ALIAS" ] || [ -z "$RELEASE_KEY_PASSWORD" ]; then
+            echo '::error::کلید انتشار تنظیم نشده است؛ راهنمای امضای اندروید در README را ببینید.'
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$RELEASE_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/daftaryar-signing.jks"
+          keytool -list -keystore "$RUNNER_TEMP/daftaryar-signing.jks" \
+            -storepass:env RELEASE_STORE_PASSWORD -alias "$RELEASE_KEY_ALIAS" > /dev/null
+          {
+            echo "DAFTARYAR_KEYSTORE_PATH=$RUNNER_TEMP/daftaryar-signing.jks"
+            printf 'DAFTARYAR_KEYSTORE_PASSWORD=%s\n' "$RELEASE_STORE_PASSWORD"
+            printf 'DAFTARYAR_KEY_ALIAS=%s\n' "$RELEASE_KEY_ALIAS"
+            printf 'DAFTARYAR_KEY_PASSWORD=%s\n' "$RELEASE_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: تنظیم امضای APK در Gradle
+        run: |
+          python3 - << 'PYEOF'
+          from pathlib import Path
+          path = Path('android/app/build.gradle.kts')
+          content = path.read_text()
+          before = '    buildTypes {'
+          signing = """    signingConfigs {
+              create("daftaryarRelease") {
+                  storeFile = file(System.getenv("DAFTARYAR_KEYSTORE_PATH"))
+                  storePassword = System.getenv("DAFTARYAR_KEYSTORE_PASSWORD")
+                  keyAlias = System.getenv("DAFTARYAR_KEY_ALIAS")
+                  keyPassword = System.getenv("DAFTARYAR_KEY_PASSWORD")
+              }
+          }
+
+          """
+          old = 'signingConfig = signingConfigs.getByName("debug")'
+          if content.count(before) != 1 or content.count(old) != 1:
+              raise SystemExit('قالب Gradle تغییر کرده است؛ امضای انتشار تنظیم نشد.')
+          content = content.replace(before, signing + before, 1)
+          content = content.replace(old, 'signingConfig = signingConfigs.getByName("daftaryarRelease")', 1)
+          path.write_text(content)
+          PYEOF
 
       - name: افزودن قوانین ProGuard (رفع کرش flutter_local_notifications با R8)
         run: |
@@ -162,11 +226,52 @@ jobs:
           exit "$status"
 
       - name: ساخت APK ریلیز
-        run: flutter build apk --release --split-per-abi
+        run: |
+          set +e
+          flutter build apk --release --split-per-abi > build.log 2>&1
+          status=$?
+          cat build.log
+          if [ "$status" -ne 0 ]; then
+            python3 - << 'PYEOF'
+          from pathlib import Path
+          lines = Path('build.log').read_text(errors='replace').splitlines()
+          interesting = [line for line in lines if any(word in line.lower() for word in ('error', 'failed', 'failure', 'exception', 'because', 'requires', 'what went wrong'))]
+          for line in (interesting[-30:] + lines[-20:])[:50]:
+              text = line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print(f'::error::{text}')
+          PYEOF
+          fi
+          exit "$status"
 
-      - name: بارگذاری APK به عنوان artifact
+      - name: ثبت اثر انگشت گواهی APK
+        run: |
+          APK_SIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          test -n "$APK_SIGNER"
+          for apk in build/app/outputs/flutter-apk/*.apk; do
+            echo "=== $(basename "$apk") ==="
+            "$APK_SIGNER" verify --print-certs "$apk"
+          done | tee build/app/outputs/flutter-apk/certificate-fingerprints.txt
+
+      - name: بارگذاری APK آزمایشی (امضای موقت)
+        if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: daftaryar-apk
-          path: build/app/outputs/flutter-apk/*.apk
+          name: daftaryar-apk-preview-not-for-update
+          path: |
+            build/app/outputs/flutter-apk/*.apk
+            build/app/outputs/flutter-apk/certificate-fingerprints.txt
           retention-days: 30
+
+      - name: بارگذاری APK انتشار (امضای ثابت)
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: daftaryar-apk-release
+          path: |
+            build/app/outputs/flutter-apk/*.apk
+            build/app/outputs/flutter-apk/certificate-fingerprints.txt
+          retention-days: 30
+
+      - name: حذف فایل کلید موقت از runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/daftaryar-signing.jks"

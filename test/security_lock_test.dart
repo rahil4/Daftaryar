@@ -27,23 +27,24 @@ void main() {
   });
 
   test('پنج تلاش اشتباه، حتی پس از ساخت سرویس جدید، ورود با پین را موقتاً قفل می‌کند', () async {
-    for (var i = 0; i < SecurityService.maxFailedAttempts - 1; i++) {
-      expect(await security.verifyPin('9999'), isFalse);
+    for (var i = 0; i < SecurityService.kPinAttemptsPerRound - 1; i++) {
+      expect((await security.attemptUnlock('9999')).success, isFalse);
     }
-    await expectLater(security.verifyPin('9999'), throwsA(isA<PinLockedException>()));
-    await expectLater(SecurityService().verifyPin('1234'), throwsA(isA<PinLockedException>()));
-    await db.setSetting('pin_locked_until', '1'); // شبیه‌سازی پایان دوره انتظار
-    expect(await security.verifyPin('1234'), isTrue);
+    expect((await security.attemptUnlock('9999')).isLockedOut, isTrue);
+    expect((await SecurityService().attemptUnlock('1234')).isLockedOut, isTrue);
+    await db.setSetting('pin_lockout_until', '1'); // شبیه‌سازی پایان دوره انتظار
+    expect((await security.attemptUnlock('1234')).success, isTrue);
   });
 
   test('پین ثبت‌شده با قالب فعلی همچنان قابل استفاده است', () async {
+    await (await db.database).delete('app_settings', where: 'key = ?', whereArgs: ['pin_salt']);
     await db.setSetting('pin_hash', sha256.convert(utf8.encode('4321')).toString());
     expect(await security.verifyPin('4321'), isTrue);
   });
 
   test('ورود صحیح شمارش تلاش‌های ناموفق را پاک می‌کند', () async {
-    expect(await security.verifyPin('9999'), isFalse);
-    expect(await security.verifyPin('1234'), isTrue);
+    expect((await security.attemptUnlock('9999')).success, isFalse);
+    expect((await security.attemptUnlock('1234')).success, isTrue);
     expect(await db.getSetting('pin_failed_attempts'), '0');
   });
 

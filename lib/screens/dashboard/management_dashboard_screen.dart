@@ -23,6 +23,7 @@ import '../../widgets/metric_strip.dart';
 import '../../widgets/page_header.dart';
 import '../../widgets/period_segmented_control.dart';
 import 'widgets/combo_trend_chart_widget.dart';
+import 'widgets/account_balances_grid.dart';
 
 /// اگر بیش از این تعداد روز از آخرین پشتیبان‌گیری موفق گذشته باشد (یا
 /// اصلاً پشتیبانی گرفته نشده باشد)، بنر یادآور در داشبورد نمایش داده
@@ -224,7 +225,7 @@ class _ManagementDashboardScreenState extends State<ManagementDashboardScreen>
         if (data.bankBalances.isNotEmpty) ...[
           const Divider(height: 1),
           const SizedBox(height: 12),
-          _AccountBalancesGrid(balances: data.bankBalances),
+          DashboardAccountBalances(balances: data.bankBalances),
         ],
         const SizedBox(height: 18),
 
@@ -396,31 +397,6 @@ class _ManagementDashboardScreenState extends State<ManagementDashboardScreen>
       ));
     }
     return rows;
-  }
-}
-
-/// موجودی هر حساب نقدی/بانکی، سه‌تا در هر ردیف با خط جداکننده بین‌شان.
-class _AccountBalancesGrid extends StatelessWidget {
-  final List<BankBalanceEntry> balances;
-  const _AccountBalancesGrid({required this.balances});
-
-  @override
-  Widget build(BuildContext context) {
-    final rows = <Widget>[];
-    for (var start = 0; start < balances.length; start += 3) {
-      final chunk = balances.skip(start).take(3).toList();
-      if (start > 0) rows.add(const SizedBox(height: 12));
-      rows.add(MetricStrip(
-        framed: false,
-        items: [
-          for (final b in chunk)
-            MetricItem(label: b.name, value: formatMoney(b.balance, withSuffix: false), valueSize: 13),
-          // ردیف ناقص با خانه خالی پر می‌شود تا عرض ستون‌ها یکسان بماند.
-          for (var i = chunk.length; i < 3; i++) const MetricItem(label: '', value: ''),
-        ],
-      ));
-    }
-    return Column(children: rows);
   }
 }
 

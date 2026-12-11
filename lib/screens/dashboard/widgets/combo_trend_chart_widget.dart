@@ -9,7 +9,8 @@ import '../../../widgets/metric_strip.dart';
 
 /// نمودار ترکیبی درآمد/هزینه/دریافتی داشبورد - دو سری تعهدی (درآمد، هزینه)
 /// به‌صورت ستون کنار هم، و دریافتی نقدی به‌صورت خط روی همان نمودار؛ با محور
-/// Y واقعی (خط‌های راهنما + مقیاس عددی) و مقدار همیشه‌نمایان روی هر ستون/نقطه.
+/// Y واقعی (خط‌های راهنما + مقیاس عددی). مقادیر دقیق با لمس نمودار یا
+/// بازکردن فهرست اعداد دیده می‌شوند تا در بازه‌های طولانی روی هم نیفتند.
 ///
 /// عمداً با CustomPainter دستی رسم می‌شود، نه ترکیب BarChart+LineChart از
 /// fl_chart روی هم (تکنیک رایج ولی شکننده - چون BarChart موقعیت افقی
@@ -27,15 +28,12 @@ import '../../../widgets/metric_strip.dart';
 /// [caption] زیرنویس زیر کل محور افقی - سطح هفته: «هفته N | تاریخ تا
 /// تاریخ»، سطح ماه: «نام‌ماه سال»، سطح فصل/سال: «سال سال» - از
 /// DashboardPeriodResolver.buildAxisPlan می‌آید.
-class ComboTrendChartWidget extends StatelessWidget {
+class ComboTrendChartWidget extends StatefulWidget {
   final String title;
   final List<TrendPoint> income;
   final List<TrendPoint> expense;
   final List<TrendPoint> receipts;
   final String? caption;
-
-  /// جمع دریافتی نقدی بازه - کنار برچسب «دریافتی» در راهنمای نمودار نمایش
-  /// داده می‌شود (درآمد و هزینه بازه در ردیف شاخص‌های بالای نمودار هستند).
   final double? receiptsTotal;
 
   const ComboTrendChartWidget({
@@ -48,69 +46,184 @@ class ComboTrendChartWidget extends StatelessWidget {
     this.receiptsTotal,
   });
 
-  /// رنگ خط دریافتی: خنثی و روشن، تا از دو سری ستونی (برنزی/آبی) جدا بماند
-  /// و معنای «خوب/بد» القا نکند.
   static const Color receiptsColor = AppColors.textPrimary;
 
   @override
+  State<ComboTrendChartWidget> createState() => _ComboTrendChartWidgetState();
+}
+
+class _ComboTrendChartWidgetState extends State<ComboTrendChartWidget> {
+  int? _selectedIndex;
+  static const double _leftAxisWidth = 50;
+
+  int get _count => [widget.income.length, widget.expense.length, widget.receipts.length].fold(0, math.max);
+
+  @override
+  void didUpdateWidget(covariant ComboTrendChartWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.income != widget.income || oldWidget.expense != widget.expense ||
+        oldWidget.receipts != widget.receipts) {
+      _selectedIndex = null;
+    }
+  }
+
+  double? _valueAt(List<TrendPoint> series, int index) =>
+      index < series.length ? series[index].value : null;
+
+  String _labelAt(int index) {
+    if (index < widget.income.length) return widget.income[index].label;
+    if (index < widget.expense.length) return widget.expense[index].label;
+    if (index < widget.receipts.length) return widget.receipts[index].label;
+    return '';
+  }
+
+  String _valueText(List<TrendPoint> series, int index) {
+    final value = _valueAt(series, index);
+    return value == null ? '—' : formatMoney(value);
+  }
+
+  void _selectAt(double x, double width) {
+    final plotWidth = width - _leftAxisWidth;
+    if (_count == 0 || plotWidth <= 0 || x < _leftAxisWidth || x > width) return;
+    final index = (((x - _leftAxisWidth) / plotWidth) * _count).floor().clamp(0, _count - 1).toInt();
+    setState(() => _selectedIndex = index);
+  }
+
+  void _showValues() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: AppColors.surface,
+      builder: (context) => SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.75,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 18, 20, 8),
+              child: Text('اعداد نمودار', style: AppTextStyles.pageHeading),
+            ),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20),
+              child: Text('— یعنی داده‌ای موجود نیست؛ صفر با عدد نمایش داده می‌شود.',
+                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+            ),
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+                itemCount: _count,
+                itemBuilder: (context, index) => Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(_labelAt(index), style: const TextStyle(fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 6),
+                        Text('درآمد: ${_valueText(widget.income, index)}'),
+                        Text('هزینه: ${_valueText(widget.expense, index)}'),
+                        Text('دریافتی نقدی: ${_valueText(widget.receipts, index)}'),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final count = [income.length, expense.length, receipts.length].fold(0, math.max);
-    final hasAnyData = income.any((p) => p.value != null) ||
-        expense.any((p) => p.value != null) ||
-        receipts.any((p) => p.value != null);
+    final count = _count;
+    final hasAnyData = widget.income.any((p) => p.value != null) ||
+        widget.expense.any((p) => p.value != null) ||
+        widget.receipts.any((p) => p.value != null);
+    final selected = _selectedIndex;
 
     return SurfaceBox(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
       child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(caption == null ? title : '$title · $caption',
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 14,
-              runSpacing: 4,
-              children: [
-                const _LegendDot(color: AppColors.chartIncome, label: 'درآمد'),
-                const _LegendDot(color: AppColors.chartExpense, label: 'هزینه'),
-                _LegendLine(
-                  color: receiptsColor,
-                  label: receiptsTotal == null
-                      ? 'دریافتی نقدی'
-                      : 'دریافتی نقدی ${formatMoney(receiptsTotal!, withSuffix: false)}',
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            if (!hasAnyData)
-              const SizedBox(
-                height: 100,
-                child: Center(
-                  child: Text('داده کافی برای رسم نمودار در این بازه وجود ندارد.',
-                      style: TextStyle(color: AppColors.textSecondary, fontSize: 12)),
-                ),
-              )
-            else
-              SizedBox(
-                height: 230,
-                width: double.infinity,
-                child: CustomPaint(
-                  painter: _ComboChartPainter(
-                    income: income,
-                    expense: expense,
-                    receipts: receipts,
-                    count: count,
-                  ),
-                ),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(widget.caption == null ? widget.title : '${widget.title} · ${widget.caption}',
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 14,
+            runSpacing: 4,
+            children: [
+              const _LegendDot(color: AppColors.chartIncome, label: 'درآمد'),
+              const _LegendDot(color: AppColors.chartExpense, label: 'هزینه'),
+              _LegendLine(
+                color: ComboTrendChartWidget.receiptsColor,
+                label: widget.receiptsTotal == null
+                    ? 'دریافتی نقدی'
+                    : 'دریافتی نقدی ${formatMoney(widget.receiptsTotal!, withSuffix: false)}',
               ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (!hasAnyData)
+            const SizedBox(
+              height: 100,
+              child: Center(child: Text('داده کافی برای رسم نمودار در این بازه وجود ندارد.',
+                  style: TextStyle(color: AppColors.textSecondary, fontSize: 12))),
+            )
+          else ...[
+            SizedBox(
+              height: 230,
+              width: double.infinity,
+              child: LayoutBuilder(builder: (context, constraints) => GestureDetector(
+                key: const ValueKey('dashboard-trend-chart'),
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (details) => _selectAt(details.localPosition.dx, constraints.maxWidth),
+                child: CustomPaint(painter: _ComboChartPainter(
+                  income: widget.income,
+                  expense: widget.expense,
+                  receipts: widget.receipts,
+                  count: count,
+                  selectedIndex: selected,
+                )),
+              )),
+            ),
+            if (selected != null && selected < count) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceAlt,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(_labelAt(selected), style: const TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 4),
+                  Text('درآمد: ${_valueText(widget.income, selected)}'),
+                  Text('هزینه: ${_valueText(widget.expense, selected)}'),
+                  Text('دریافتی نقدی: ${_valueText(widget.receipts, selected)}'),
+                ]),
+              ),
+            ] else
+              const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: Text('برای دیدن اعداد دقیق، نمودار را لمس کنید.',
+                    style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary)),
+              ),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: _showValues,
+                icon: const Icon(Icons.list_alt_outlined, size: 18),
+                label: const Text('فهرست اعداد نمودار'),
+              ),
+            ),
           ],
-        ),
+        ],
+      ),
     );
   }
 }
@@ -155,12 +268,14 @@ class _ComboChartPainter extends CustomPainter {
   final List<TrendPoint> expense;
   final List<TrendPoint> receipts;
   final int count;
+  final int? selectedIndex;
 
   _ComboChartPainter({
     required this.income,
     required this.expense,
     required this.receipts,
     required this.count,
+    required this.selectedIndex,
   });
 
   double? _valueAt(List<TrendPoint> series, int i) => i < series.length ? series[i].value : null;
@@ -176,28 +291,34 @@ class _ComboChartPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (count == 0) return;
 
+    double minVal = 0;
     double maxVal = 0;
     for (var i = 0; i < count; i++) {
       for (final v in [_valueAt(income, i), _valueAt(expense, i), _valueAt(receipts, i)]) {
-        if (v != null && v > maxVal) maxVal = v;
+        if (v != null) {
+          minVal = math.min(minVal, v);
+          maxVal = math.max(maxVal, v);
+        }
       }
     }
-    if (maxVal <= 0) maxVal = 1;
-    final step = _niceStep(maxVal / 5);
-    final axisMax = step * (maxVal / step).ceil();
-    final tickCount = (axisMax / step).round().clamp(1, 10);
+    final step = _niceStep((maxVal - minVal) / 5);
+    final axisMin = (minVal / step).floor() * step;
+    var axisMax = (maxVal / step).ceil() * step;
+    if (axisMax <= axisMin) axisMax = axisMin + step;
+    final tickCount = ((axisMax - axisMin) / step).round().clamp(1, 10);
 
-    const labelStyle = TextStyle(fontSize: 9, color: AppColors.textSecondary);
+    const labelStyle = TextStyle(fontSize: 10, color: AppColors.textSecondary);
     const leftAxisWidth = 50.0;
-    const bottomLabelHeight = 20.0;
-    const topPad = 20.0;
+    const bottomLabelHeight = 22.0;
     const plotLeft = leftAxisWidth;
     final plotRight = size.width;
-    const plotTop = topPad;
+    const plotTop = 10.0;
     final plotBottom = size.height - bottomLabelHeight;
     final plotWidth = plotRight - plotLeft;
     final plotHeight = plotBottom - plotTop;
     if (plotWidth <= 0 || plotHeight <= 0) return;
+    double yFor(double value) => plotBottom - ((value - axisMin) / (axisMax - axisMin)) * plotHeight;
+    final zeroY = yFor(0);
 
     final gridPaint = Paint()
       ..color = AppColors.gridLine.withValues(alpha: 0.6)
@@ -208,9 +329,9 @@ class _ComboChartPainter extends CustomPainter {
       ..strokeWidth = 1;
 
     for (var t = 0; t <= tickCount; t++) {
-      final value = step * t;
-      final y = plotBottom - (value / axisMax) * plotHeight;
-      canvas.drawLine(Offset(plotLeft, y), Offset(plotRight, y), t == 0 ? basePaint : gridPaint);
+      final value = axisMin + step * t;
+      final y = yFor(value);
+      canvas.drawLine(Offset(plotLeft, y), Offset(plotRight, y), value.abs() < step * 0.001 ? basePaint : gridPaint);
       _drawText(
         canvas,
         value == 0 ? '۰' : formatMoneyCompact(value),
@@ -224,7 +345,11 @@ class _ComboChartPainter extends CustomPainter {
 
     final slotWidth = plotWidth / count;
     final barWidth = math.min(16.0, slotWidth * 0.26);
-    const barGap = 2.0;
+    final barGap = math.min(2.0, slotWidth * 0.1);
+    final labelIndices = <int>{
+      for (var j = 0; j <= math.min(5, count - 1); j++)
+        if (count > 1) (j * (count - 1) / math.min(5, count - 1)).round() else 0,
+    };
 
     final linePoints = <Offset?>[];
 
@@ -234,38 +359,30 @@ class _ComboChartPainter extends CustomPainter {
       final slot = i;
       final centerX = plotLeft + (slot + 0.5) * slotWidth;
 
-      final incomeV = _valueAt(income, i);
-      if (incomeV != null) {
-        final h = (incomeV / axisMax) * plotHeight;
-        final barLeft = centerX - barGap / 2 - barWidth;
-        final rect = Rect.fromLTWH(barLeft, plotBottom - h, barWidth, h);
-        canvas.drawRRect(
-          RRect.fromRectAndCorners(rect, topLeft: const Radius.circular(4), topRight: const Radius.circular(4)),
-          Paint()..color = AppColors.chartIncome,
-        );
-        _drawText(canvas, formatMoneyCompact(incomeV), Offset(barLeft + barWidth / 2, plotBottom - h - 4),
-            const TextStyle(fontSize: 8.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
-            anchorY: 1);
+      if (selectedIndex == i) {
+        canvas.drawLine(Offset(centerX, plotTop), Offset(centerX, plotBottom),
+            Paint()..color = AppColors.brass.withValues(alpha: 0.45)..strokeWidth = 1);
       }
 
-      final expenseV = _valueAt(expense, i);
-      if (expenseV != null) {
-        final h = (expenseV / axisMax) * plotHeight;
-        final barLeft = centerX + barGap / 2;
-        final rect = Rect.fromLTWH(barLeft, plotBottom - h, barWidth, h);
-        canvas.drawRRect(
-          RRect.fromRectAndCorners(rect, topLeft: const Radius.circular(4), topRight: const Radius.circular(4)),
-          Paint()..color = AppColors.chartExpense,
-        );
-        _drawText(canvas, formatMoneyCompact(expenseV), Offset(barLeft + barWidth / 2, plotBottom - h - 4),
-            const TextStyle(fontSize: 8.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
-            anchorY: 1);
+      void drawBar(double? value, double left, Color color) {
+        if (value == null || value == 0) return;
+        final y = yFor(value);
+        final rect = Rect.fromLTRB(left, math.min(zeroY, y), left + barWidth, math.max(zeroY, y));
+        canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(2)), Paint()..color = color);
       }
+
+      drawBar(_valueAt(income, i), centerX - barGap / 2 - barWidth, AppColors.chartIncome);
+      drawBar(_valueAt(expense, i), centerX + barGap / 2, AppColors.chartExpense);
 
       final receiptV = _valueAt(receipts, i);
-      linePoints.add(receiptV != null ? Offset(centerX, plotBottom - (receiptV / axisMax) * plotHeight) : null);
+      linePoints.add(receiptV != null ? Offset(centerX, yFor(receiptV)) : null);
 
-      _drawText(canvas, _labelAt(i), Offset(centerX, plotBottom + 6), labelStyle, anchorY: 0);
+      if (labelIndices.contains(i)) {
+        final maxLabelWidth = math.min(48.0, plotWidth / math.min(6, count));
+        final labelX = centerX.clamp(plotLeft + maxLabelWidth / 2, plotRight - maxLabelWidth / 2).toDouble();
+        _drawText(canvas, _labelAt(i), Offset(labelX, plotBottom + 6), labelStyle,
+            anchorY: 0, maxWidth: maxLabelWidth);
+      }
     }
 
     // خط دریافتی - پیوسته بین نقاط متوالی غیر-null، با شکست روی null
@@ -287,13 +404,8 @@ class _ComboChartPainter extends CustomPainter {
     for (var i = 0; i < linePoints.length; i++) {
       final p = linePoints[i];
       if (p == null) continue;
-      canvas.drawCircle(p, 3.2, Paint()..color = ComboTrendChartWidget.receiptsColor);
-      canvas.drawCircle(
-          p, 3.2, Paint()..color = AppColors.surface..style = PaintingStyle.stroke..strokeWidth = 1.2);
-      final v = _valueAt(receipts, i)!;
-      _drawText(canvas, formatMoneyCompact(v), Offset(p.dx, p.dy - 8),
-          const TextStyle(fontSize: 8.5, fontWeight: FontWeight.w700, color: ComboTrendChartWidget.receiptsColor),
-          anchorY: 1);
+      final radius = selectedIndex == i ? 4.0 : (count > 16 ? 1.6 : 3.0);
+      canvas.drawCircle(p, radius, Paint()..color = ComboTrendChartWidget.receiptsColor);
     }
   }
 
@@ -348,6 +460,7 @@ class _ComboChartPainter extends CustomPainter {
     return oldDelegate.income != income ||
         oldDelegate.expense != expense ||
         oldDelegate.receipts != receipts ||
-        oldDelegate.count != count;
+        oldDelegate.count != count ||
+        oldDelegate.selectedIndex != selectedIndex;
   }
 }
